@@ -67,12 +67,14 @@ if command -v balooctl6 >/dev/null 2>&1; then
 fi
 
 echo ""
-echo "[3/8] Enabling RPM Fusion, Google Chrome, and VS Code repositories..."
+echo "[3/8] Enabling RPM Fusion, ArtCraft, Google Chrome, and VS Code repositories..."
 FEDORA_VER="$(rpm -E %fedora)"
 
 sudo dnf install -y \
   "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VER}.noarch.rpm" \
   "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VER}.noarch.rpm"
+
+sudo curl -fsSL https://getartcraft.com/rpm/artcraft.repo -o /etc/yum.repos.d/artcraft.repo
 
 sudo tee /etc/yum.repos.d/google-chrome.repo >/dev/null << 'EOF'
 [google-chrome]
@@ -94,12 +96,15 @@ gpgkey=https://packages.microsoft.com/keys/microsoft.asc
 EOF
 
 echo ""
-echo "[4/8] Installing core apps, dev stack, and Intel VA-API video codecs..."
+echo "[4/8] Installing core apps, dev stack, ArtCraft, and Intel VA-API video codecs..."
 sudo dnf install -y \
   google-chrome-stable code \
   nodejs mariadb-server mariadb \
   git curl jq htop btop \
-  intel-media-driver libva-utils
+  intel-media-driver libva-utils \
+  artcraft-launcher pdfcraft
+
+sudo dnf install -y photocraft || true
 
 echo ""
 echo "[5/8] Keeping MariaDB disabled at boot (start on demand)..."
