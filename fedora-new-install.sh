@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Before running this script on a fresh install:
-#   sudo chown "$USER:$USER" setup-xps13.sh
-#   chmod +x setup-xps13.sh
-#   ./setup-xps13.sh
+#   sudo chown "$USER:$USER" fedora-new-install.sh
+#   chmod +x fedora-new-install.sh
+#   ./fedora-new-install.sh
 
 set -euo pipefail
 
@@ -13,7 +13,9 @@ if [[ "$EUID" -eq 0 ]]; then
   exit 1
 fi
 
-# Refresh sudo credentials upfront
+TARGET_USER="${SUDO_USER:-$USER}"
+TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+
 sudo -v
 
 echo ""
@@ -23,7 +25,7 @@ sudo dnf upgrade --refresh -y
 KERNEL_AFTER="$(rpm -q kernel)"
 
 if [[ "$KERNEL_BEFORE" != "$KERNEL_AFTER" ]]; then
-  echo "Notice: A new kernel was installed ($KERNEL_AFTER). Reboot after this script finishes so the new kernel is active."
+  echo "Notice: A new kernel was installed ($KERNEL_AFTER). Reboot after setup finishes."
 fi
 
 echo ""
@@ -43,11 +45,9 @@ done
 PROTECTED_PATTERN='^(plasma-desktop|plasma-workspace|kde-plasma|sddm|systemd|libreoffice|okular|dnf5?)'
 
 if ((${#TO_REMOVE[@]} > 0)); then
-  # Dry-run transaction check to inspect what dnf plans to drop
   DRY_RUN_OUT="$(dnf remove --setopt=tsflags=test -y "${TO_REMOVE[@]}" 2>&1 || true)"
   if grep -E "(^| )(Removing|Erasing):.*(${PROTECTED_PATTERN})" <<<"$DRY_RUN_OUT" >/dev/null 2>&1; then
     echo "SAFETY ABORT: dnf dry-run matched a protected package. Skipping removal."
-    echo "$DRY_RUN_OUT" | grep -E "Removing|Erasing|Transaction" || true
   else
     sudo dnf remove -y "${TO_REMOVE[@]}"
   fi
@@ -55,11 +55,8 @@ else
   echo "No matching redundant packages found to remove."
 fi
 
-# Double-check backups are still intact
 for keep_pkg in libreoffice-core okular; do
-  if rpm -q "$keep_pkg" >/dev/null 2>&1; then
-    echo "Verified kept: $keep_pkg"
-  fi
+  rpm -q "$keep_pkg" >/dev/null 2>&1 && echo "Verified kept: $keep_pkg" || true
 done
 
 echo ""
@@ -67,8 +64,6 @@ echo "[2/8] Disabling and purging Baloo file indexing..."
 if command -v balooctl6 >/dev/null 2>&1; then
   balooctl6 disable || true
   balooctl6 purge || true
-else
-  echo "balooctl6 not found, skipping."
 fi
 
 echo ""
@@ -113,22 +108,20 @@ sudo systemctl disable --now mariadb || true
 echo ""
 echo "[6/8] Tuning ZRAM and kernel VM parameters for snappy 8GB multitasking..."
 sudo tee /etc/sysctl.d/99-xps-zram-tune.conf >/dev/null << 'EOF'
-# Favor compressing cold pages into fast ZRAM early
 vm.swappiness = 150
-# Disable HDD swap read-ahead (zero-latency RAM doesn't need it)
 vm.page-cluster = 0
-# Keep directory/inode cache slightly longer for snappy file lookups
 vm.vfs_cache_pressure = 50
 EOF
 sudo sysctl --system >/dev/null
 
 echo ""
 echo "[7/8] Disabling KDE Discover background autostart..."
-mkdir -p "$HOME/.config/autostart"
-cat > "$HOME/.config/autostart/org.kde.discover.notifier.desktop" << 'EOF'
+mkdir -p "${TARGET_HOME}/.config/autostart"
+cat > "${TARGET_HOME}/.config/autostart/org.kde.discover.notifier.desktop" << 'EOF'
 [Desktop Entry]
 Hidden=true
 EOF
+chown -R "$TARGET_USER:$TARGET_USER" "${TARGET_HOME}/.config/autostart"
 
 echo ""
 echo "[8/8] Speeding up KDE Plasma animations..."
@@ -137,12 +130,4 @@ if command -v kwriteconfig6 >/dev/null 2>&1; then
 fi
 
 echo ""
-echo "=== Setup Complete! ==="
-echo "Manual follow-ups:"
-echo "  - Surfshark VPN:      sudo dnf install -y ./surfshark-*.rpm"
-echo "  - Citrix Workspace:   sudo dnf install -y ./ICAClient-rhel-*.x86_64.rpm"
-echo "  - OpenCode TUI:       install via npm or vendor script"
-echo "  - PdfCraft/PhotoCraft: place AppImages in ~/Applications/ or install vendor .rpm"
-echo "  - MariaDB on-demand:  sudo systemctl start|stop mariadb"
-echo "  - BIOS battery cap:   BIOS -> Power Management -> Primary Battery Charge Configuration"
-echo "Reboot now, then run: free -h && sysctl vm.swappiness vm.page-cluster vm.vfs_cache_pressure"
+echo "=== Base Setup Complete! Run install-extras.sh next, then reboot. ==="
